@@ -13,6 +13,10 @@ export interface SalonService {
   active?: boolean; // show in client booking toggle
   offeredBy?: string[]; // staff IDs or 'all'
   image?: string; // photo/thumbnail for service
+  callForPrice?: boolean; // true when price varies (e.g. Hair Color) -> prompts customer to call Didula
+  isTodayOffer?: boolean; // chosen from owner dashboard to feature as Today's Offer
+  originalPrice?: number; // optional crossed-out regular price for Today's Offer
+  sortOrder?: number;
 }
 
 export interface StaffMember {

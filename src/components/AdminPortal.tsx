@@ -1047,10 +1047,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   // Service Form State
   const [serviceFormName, setServiceFormName] = useState('');
-  const [serviceFormPrice, setServiceFormPrice] = useState('2000');
-  const [serviceFormDuration, setServiceFormDuration] = useState('45');
+  const [serviceFormCategory, setServiceFormCategory] = useState<ServiceCategory>('Hair');
+  const [serviceFormPrice, setServiceFormPrice] = useState('600');
+  const [serviceFormDuration, setServiceFormDuration] = useState('30');
   const [serviceFormDescription, setServiceFormDescription] = useState('');
   const [serviceFormActive, setServiceFormActive] = useState(true);
+  const [serviceFormCallForPrice, setServiceFormCallForPrice] = useState(false);
+  const [serviceFormIsTodayOffer, setServiceFormIsTodayOffer] = useState(false);
+  const [serviceFormOriginalPrice, setServiceFormOriginalPrice] = useState('');
   const [serviceFormImage, setServiceFormImage] = useState<string>('');
   const [isProcessingServicePhoto, setIsProcessingServicePhoto] = useState<boolean>(false);
   const serviceFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1078,10 +1082,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const openNewServiceModal = () => {
     setEditingService(null);
     setServiceFormName('');
-    setServiceFormPrice('2000');
-    setServiceFormDuration('45');
+    setServiceFormCategory('Hair');
+    setServiceFormPrice('600');
+    setServiceFormDuration('30');
     setServiceFormDescription('');
     setServiceFormActive(true);
+    setServiceFormCallForPrice(false);
+    setServiceFormIsTodayOffer(false);
+    setServiceFormOriginalPrice('');
     setServiceFormImage('');
     setShowServiceModal(true);
   };
@@ -1089,10 +1097,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const openEditServiceModal = (srv: SalonService) => {
     setEditingService(srv);
     setServiceFormName(srv.name);
-    setServiceFormPrice(String(srv.price));
+    setServiceFormCategory(srv.category || 'Hair');
+    setServiceFormPrice(srv.callForPrice && !srv.price ? '' : String(srv.price));
     setServiceFormDuration(String(srv.durationMinutes));
     setServiceFormDescription(srv.description || '');
     setServiceFormActive(srv.active !== false);
+    setServiceFormCallForPrice(Boolean(srv.callForPrice));
+    setServiceFormIsTodayOffer(Boolean(srv.isTodayOffer));
+    setServiceFormOriginalPrice(srv.originalPrice ? String(srv.originalPrice) : '');
     setServiceFormImage(srv.image || '');
     setShowServiceModal(true);
   };
@@ -1109,15 +1121,29 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       return;
     }
 
+    if (!serviceFormCallForPrice && (!serviceFormPrice || Number(serviceFormPrice) <= 0)) {
+      showAlert({
+        title: 'Enter Price',
+        message: 'Please enter a valid price in Rs., or enable "Price varies (Call Didula)".',
+        variant: 'warning'
+      });
+      return;
+    }
+
+    const parsedOriginal = Number(serviceFormOriginalPrice);
     const serviceToSave: SalonService = {
       id: editingService ? editingService.id : `srv-${Date.now().toString(36)}`,
       name: serviceFormName.trim(),
-      category: editingService ? editingService.category : 'Hair',
-      price: Number(serviceFormPrice) || 1500,
+      category: serviceFormCategory,
+      price: serviceFormCallForPrice ? (Number(serviceFormPrice) || 0) : (Number(serviceFormPrice) || 600),
       durationMinutes: Number(serviceFormDuration) || 30,
       description: serviceFormDescription.trim(),
       popular: editingService ? editingService.popular : false,
       active: serviceFormActive,
+      callForPrice: serviceFormCallForPrice,
+      isTodayOffer: serviceFormIsTodayOffer,
+      originalPrice: parsedOriginal > 0 ? parsedOriginal : undefined,
+      sortOrder: editingService?.sortOrder ?? (services.length + 1),
       offeredBy: (editingService && editingService.offeredBy) ? editingService.offeredBy : ['all'],
       image: serviceFormImage.trim() || ''
     };
@@ -1158,12 +1184,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
 
   // Walk-in / Direct Job Handlers (for villagers and phone-less visitors)
+  const activeWalkInServices = useMemo(() => services.filter(s => s.active !== false), [services]);
+
   const openWalkInModal = () => {
-    const firstService = services[0] || null;
+    const firstService = activeWalkInServices.find(s => !s.callForPrice) || activeWalkInServices[0] || services[0] || null;
     setWalkInCustomerName('');
     setWalkInCustomerPhone('');
     setWalkInServiceId(firstService ? firstService.id : '');
-    setWalkInPrice(firstService ? String(firstService.price) : '1500');
+    setWalkInPrice(firstService ? (firstService.callForPrice ? '' : String(firstService.price)) : '600');
     // Default to currently logged-in staff member or first available staff
     const myStaffMember = staff.find(s => s.id === activeUser.id) || 
                           staff.find(s => s.name.toLowerCase().includes(activeUser.name.toLowerCase())) ||
@@ -1178,13 +1206,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     setWalkInServiceId(srvId);
     const chosen = services.find(s => s.id === srvId);
     if (chosen) {
-      setWalkInPrice(String(chosen.price));
+      setWalkInPrice(chosen.callForPrice && !chosen.price ? '' : String(chosen.price));
     }
   };
 
   const handleSaveWalkInJob = async (e: React.FormEvent) => {
     e.preventDefault();
-    const chosenService = services.find(s => s.id === walkInServiceId) || services[0];
+    const chosenService = services.find(s => s.id === walkInServiceId) || activeWalkInServices[0] || services[0];
     if (!chosenService) {
       showAlert({
         title: 'Select Service',
@@ -1194,10 +1222,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       return;
     }
 
+    const parsedWalkInPrice = parseFloat(walkInPrice);
+    const finalPrice = !isNaN(parsedWalkInPrice) && parsedWalkInPrice > 0
+      ? parsedWalkInPrice
+      : (!chosenService.callForPrice ? (chosenService.price || 0) : 0);
+
+    if (finalPrice <= 0) {
+      showAlert({
+        title: 'Enter Price Charged',
+        message: `Please enter the exact price charged for ${chosenService.name}.`,
+        variant: 'warning'
+      });
+      return;
+    }
+
     const assignedStaff = staff.find(s => s.id === walkInStaffId) || staff[0];
     const customerNameFinal = walkInCustomerName.trim() || 'Walk-in Client';
     const customerPhoneFinal = walkInCustomerPhone.trim() || 'N/A';
-    const finalPrice = parseFloat(walkInPrice) || chosenService.price || 0;
 
     // Current time formatted in Sri Lanka Standard Time e.g. "11:45 AM"
     const currentTimeSlot = getSriLankaTimeParts().timeString;
@@ -2191,50 +2232,101 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 </header>
 
                 {/* SCROLLABLE MAIN CONTENT */}
-                <main className="w-full max-w-md mx-auto flex-1 px-4 pt-3.5 pb-28">
-                  {/* Grouped Services Card */}
-                  <div className="bg-white rounded-2xl shadow-sm border border-zinc-200/60 overflow-hidden divide-y divide-zinc-100">
-                    {services.map(srv => {
-                      const isServiceActive = srv.active !== false;
-
-                      return (
-                        <div
-                          key={srv.id}
-                          onClick={() => openEditServiceModal(srv)}
-                          className="w-full p-4 flex items-center justify-between gap-3 hover:bg-zinc-50/80 cursor-pointer transition-colors"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <h4 className="font-bold text-base text-zinc-900 leading-snug truncate">
-                              {srv.name}
-                            </h4>
-                            <p className="text-xs text-zinc-500 font-medium mt-0.5">
-                              {srv.durationMinutes} min · Rs. {srv.price.toLocaleString()}
-                            </p>
-                          </div>
-
-                          {/* iOS Toggle Switch */}
-                          <button
-                            type="button"
-                            onClick={(e) => handleToggleServiceActive(srv.id, e)}
-                            className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
-                              isServiceActive ? 'bg-[#198754]' : 'bg-zinc-300'
-                            }`}
-                          >
-                            <span 
-                              className={`block w-6 h-6 rounded-full bg-white shadow-md transform transition-transform ${
-                                isServiceActive ? 'translate-x-[22px]' : 'translate-x-0.5'
-                              }`}
-                            />
-                          </button>
+                <main className="w-full max-w-md mx-auto flex-1 px-4 pt-3.5 pb-28 space-y-4">
+                  {/* Today's Offer Quick Selector Card */}
+                  <div>
+                    <span className="text-xs font-bold text-zinc-400 tracking-wider uppercase block px-1 mb-1.5">
+                      TODAY&apos;S OFFER ON CLIENT HOME PAGE
+                    </span>
+                    <div className="bg-white rounded-2xl shadow-sm border border-zinc-200/60 p-3.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
+                          <span className="text-sm font-bold text-zinc-900">Featured Offer</span>
                         </div>
-                      );
-                    })}
+                        <select
+                          value={services.find(s => s.isTodayOffer && s.active !== false)?.id || ''}
+                          onChange={async (e) => {
+                            const val = e.target.value || null;
+                            await FirebaseService.setTodayOfferService(val);
+                            onServicesUpdated();
+                          }}
+                          className="text-right text-sm font-semibold text-[#0d6efd] bg-blue-50/70 border border-blue-100 rounded-xl px-2.5 py-1.5 focus:outline-none max-w-[210px] truncate cursor-pointer"
+                        >
+                          <option value="">None (Hide offer card)</option>
+                          {services.filter(s => s.active !== false).map(s => (
+                            <option key={s.id} value={s.id}>
+                              {s.name} ({s.callForPrice ? 'Call for price' : `Rs. ${s.price.toLocaleString()}`})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <p className="text-[11px] text-zinc-500 leading-relaxed">
+                        Pick any service above to highlight it as <strong>Today&apos;s Offer</strong> on the client website, or select <strong>None</strong> to hide the banner.
+                      </p>
+                    </div>
                   </div>
 
-                  {/* Footer instructions */}
-                  <p className="text-xs text-zinc-500 font-medium px-2 mt-3 leading-relaxed">
-                    Switch a service off to hide it from client booking. Only the owner can add or edit services.
-                  </p>
+                  {/* Grouped Services Card */}
+                  <div>
+                    <span className="text-xs font-bold text-zinc-400 tracking-wider uppercase block px-1 mb-1.5">
+                      ALL SERVICES ({services.length})
+                    </span>
+                    <div className="bg-white rounded-2xl shadow-sm border border-zinc-200/60 overflow-hidden divide-y divide-zinc-100">
+                      {services.map(srv => {
+                        const isServiceActive = srv.active !== false;
+
+                        return (
+                          <div
+                            key={srv.id}
+                            onClick={() => openEditServiceModal(srv)}
+                            className="w-full p-4 flex items-center justify-between gap-3 hover:bg-zinc-50/80 cursor-pointer transition-colors"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <h4 className="font-bold text-base text-zinc-900 leading-snug truncate">
+                                  {srv.name}
+                                </h4>
+                                {srv.isTodayOffer && isServiceActive && (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                                    Today&apos;s Offer
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-zinc-500 font-medium mt-0.5">
+                                {srv.category} · {srv.durationMinutes} min ·{' '}
+                                {srv.callForPrice ? (
+                                  <span className="text-[#0d6efd] font-semibold">Call Didula for price</span>
+                                ) : (
+                                  <span>Rs. {srv.price.toLocaleString()}</span>
+                                )}
+                              </p>
+                            </div>
+
+                            {/* iOS Toggle Switch */}
+                            <button
+                              type="button"
+                              onClick={(e) => handleToggleServiceActive(srv.id, e)}
+                              className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                                isServiceActive ? 'bg-[#198754]' : 'bg-zinc-300'
+                              }`}
+                            >
+                              <span 
+                                className={`block w-6 h-6 rounded-full bg-white shadow-md transform transition-transform ${
+                                  isServiceActive ? 'translate-x-[22px]' : 'translate-x-0.5'
+                                }`}
+                              />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Footer instructions */}
+                    <p className="text-xs text-zinc-500 font-medium px-2 mt-3 leading-relaxed">
+                      Tap any service to edit its price, duration, or set &ldquo;Call for price&rdquo;. Switch off to hide from client booking.
+                    </p>
+                  </div>
                 </main>
               </div>
             )}
@@ -3142,7 +3234,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     <input
                       type="text"
                       required
-                      placeholder="e.g. Classic Haircut"
+                      placeholder="e.g. Only Hair Cut"
                       value={serviceFormName}
                       onChange={e => setServiceFormName(e.target.value)}
                       className="flex-1 text-right text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none"
@@ -3150,16 +3242,60 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   </div>
 
                   <div className="p-3.5 flex items-center justify-between">
-                    <label className="text-sm font-bold text-zinc-900 w-28">Price (Rs.)</label>
-                    <input
-                      type="number"
-                      required
-                      placeholder="0"
-                      value={serviceFormPrice}
-                      onChange={e => setServiceFormPrice(e.target.value)}
-                      className="flex-1 text-right text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none"
-                    />
+                    <label className="text-sm font-bold text-zinc-900 w-28">Category</label>
+                    <div className="flex items-center gap-1">
+                      <select
+                        value={serviceFormCategory}
+                        onChange={e => setServiceFormCategory(e.target.value as ServiceCategory)}
+                        className="bg-transparent text-right text-sm text-zinc-900 font-semibold focus:outline-none cursor-pointer"
+                      >
+                        <option value="Hair">Hair</option>
+                        <option value="Beard & Shave">Beard &amp; Shave</option>
+                        <option value="Facials & Skin">Facials &amp; Skin</option>
+                        <option value="Spa & Treatments">Spa &amp; Treatments</option>
+                        <option value="VIP Packages">VIP Packages</option>
+                      </select>
+                      <ChevronRight className="w-4 h-4 text-zinc-400 pointer-events-none" />
+                    </div>
                   </div>
+
+                  <div className="p-3.5 flex items-center justify-between gap-3">
+                    <div>
+                      <label className="text-sm font-bold text-zinc-900 block">Price varies (Call Didula)</label>
+                      <span className="text-[11px] text-zinc-500">Show phone number instead of fixed price</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setServiceFormCallForPrice(!serviceFormCallForPrice)}
+                      className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                        serviceFormCallForPrice ? 'bg-[#0d6efd]' : 'bg-zinc-300'
+                      }`}
+                    >
+                      <span 
+                        className={`block w-6 h-6 rounded-full bg-white shadow-md transform transition-transform ${
+                          serviceFormCallForPrice ? 'translate-x-[22px]' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {!serviceFormCallForPrice ? (
+                    <div className="p-3.5 flex items-center justify-between">
+                      <label className="text-sm font-bold text-zinc-900 w-28">Price (Rs.)</label>
+                      <input
+                        type="number"
+                        required={!serviceFormCallForPrice}
+                        placeholder="0"
+                        value={serviceFormPrice}
+                        onChange={e => setServiceFormPrice(e.target.value)}
+                        className="flex-1 text-right text-sm font-bold text-zinc-900 placeholder-zinc-400 focus:outline-none"
+                      />
+                    </div>
+                  ) : (
+                    <div className="px-3.5 py-2.5 bg-blue-50/70 text-xs text-blue-800 font-medium">
+                      When a client selects this service, it will display <strong>070 133 3485</strong> to call Didula for exact pricing.
+                    </div>
+                  )}
 
                   <div className="p-3.5 flex items-center justify-between">
                     <label className="text-sm font-bold text-zinc-900 w-28">Duration</label>
@@ -3170,11 +3306,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         className="bg-transparent text-right text-sm text-zinc-900 font-semibold focus:outline-none cursor-pointer"
                       >
                         <option value="15">15 min</option>
+                        <option value="20">20 min</option>
                         <option value="30">30 min</option>
                         <option value="45">45 min</option>
-                        <option value="60">60 min</option>
-                        <option value="90">90 min</option>
-                        <option value="120">120 min</option>
+                        <option value="60">60 min (1 hr)</option>
+                        <option value="75">75 min (1 hr 15m)</option>
+                        <option value="90">90 min (1.5 hr)</option>
+                        <option value="120">120 min (2 hr)</option>
                       </select>
                       <ChevronRight className="w-4 h-4 text-zinc-400 pointer-events-none" />
                     </div>
@@ -3225,6 +3363,42 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       />
                     </button>
                   </div>
+
+                  <div className="p-3.5 flex items-center justify-between gap-3">
+                    <div>
+                      <label className="text-sm font-bold text-zinc-900 block">Feature as Today&apos;s Offer</label>
+                      <span className="text-[11px] text-zinc-500">Highlight on client Home page</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setServiceFormIsTodayOffer(!serviceFormIsTodayOffer)}
+                      className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                        serviceFormIsTodayOffer ? 'bg-amber-500' : 'bg-zinc-300'
+                      }`}
+                    >
+                      <span 
+                        className={`block w-6 h-6 rounded-full bg-white shadow-md transform transition-transform ${
+                          serviceFormIsTodayOffer ? 'translate-x-[22px]' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {serviceFormIsTodayOffer && !serviceFormCallForPrice && (
+                    <div className="p-3.5 flex items-center justify-between gap-2">
+                      <div>
+                        <label className="text-sm font-bold text-zinc-900 block">Old Price (Optional)</label>
+                        <span className="text-[11px] text-zinc-500">Crossed-out regular price</span>
+                      </div>
+                      <input
+                        type="number"
+                        placeholder="e.g. 1500"
+                        value={serviceFormOriginalPrice}
+                        onChange={e => setServiceFormOriginalPrice(e.target.value)}
+                        className="w-28 text-right text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none"
+                      />
+                    </div>
+                  )}
 
                 </div>
               </div>
@@ -3357,9 +3531,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       onChange={e => handleWalkInServiceChange(e.target.value)}
                       className="flex-1 text-right text-sm text-zinc-900 font-semibold focus:outline-none bg-transparent cursor-pointer max-w-[200px] truncate"
                     >
-                      {services.map(s => (
+                      {activeWalkInServices.map(s => (
                         <option key={s.id} value={s.id}>
-                          {s.name} (Rs. {s.price})
+                          {s.name} ({s.callForPrice ? 'Price varies' : `Rs. ${s.price}`})
                         </option>
                       ))}
                     </select>

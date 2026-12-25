@@ -131,7 +131,10 @@ export const FirebaseService = {
         await this.initializeDatabase();
         return StorageService.getServices();
       }
-      const services = snap.docs.map(d => d.data() as SalonService);
+      const services = snap.docs
+        .map(d => d.data() as SalonService)
+        .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
+      StorageService.setServices(services);
       return services;
     } catch (e) {
       console.warn("Error fetching services from Firestore, using local cache:", e);
@@ -140,6 +143,21 @@ export const FirebaseService = {
   },
 
   async addOrUpdateService(service: SalonService): Promise<void> {
+    if (service.isTodayOffer) {
+      const current = StorageService.getServices();
+      for (const s of current) {
+        if (s.id !== service.id && s.isTodayOffer) {
+          const cleared = { ...s, isTodayOffer: false };
+          StorageService.addOrUpdateService(cleared);
+          if (isFirebaseConfigured()) {
+            try {
+              await updateDoc(doc(db, COLLECTIONS.SERVICES, s.id), { isTodayOffer: false });
+            } catch (_) {}
+          }
+        }
+      }
+    }
+
     StorageService.addOrUpdateService(service);
     if (!isFirebaseConfigured()) return;
 
@@ -147,6 +165,51 @@ export const FirebaseService = {
       await setDoc(doc(db, COLLECTIONS.SERVICES, service.id), sanitizeForFirestore(service));
     } catch (e) {
       console.error("Firestore error updating service:", e);
+    }
+  },
+
+  async setTodayOfferService(serviceId: string | null): Promise<void> {
+    const current = StorageService.getServices();
+    const updated = current.map(s => ({
+      ...s,
+      isTodayOffer: serviceId !== null && s.id === serviceId
+    }));
+    StorageService.setServices(updated);
+    if (!isFirebaseConfigured()) return;
+
+    for (const s of current) {
+      const shouldBeOffer = serviceId !== null && s.id === serviceId;
+      if (Boolean(s.isTodayOffer) !== shouldBeOffer) {
+        try {
+          await updateDoc(doc(db, COLLECTIONS.SERVICES, s.id), { isTodayOffer: shouldBeOffer });
+        } catch (e) {
+          console.error("Firestore error updating Today's Offer:", e);
+        }
+      }
+    }
+  },
+
+  subscribeToServices(onUpdate: (services: SalonService[]) => void): () => void {
+    if (!isFirebaseConfigured()) {
+      return () => {};
+    }
+
+    try {
+      const q = collection(db, COLLECTIONS.SERVICES);
+      const unsubscribe = onSnapshot(q, (snapshot) => {
+        if (snapshot.empty) return;
+        const list = snapshot.docs
+          .map(d => d.data() as SalonService)
+          .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
+        StorageService.setServices(list);
+        onUpdate(list);
+      }, (err) => {
+        console.warn("Real-time services listener note (offline or permission):", err);
+      });
+      return unsubscribe;
+    } catch (e) {
+      console.warn("Failed to subscribe to services:", e);
+      return () => {};
     }
   },
 

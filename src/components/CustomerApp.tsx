@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Home as HomeIcon, Calendar as CalendarIcon, Ticket, User, Info,
   Scissors, Phone, MapPin, Clock, Sun, Moon, ChevronRight, 
-  ChevronLeft, Check, Sparkles, Star, QrCode, 
+  ChevronLeft, Check, Sparkles, Star, QrCode, X,
   CalendarDays, ExternalLink, CheckCircle2, MessageSquare, AlertCircle
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
@@ -27,17 +27,8 @@ interface CustomerAppProps {
   onGoToStaffPortal: () => void;
 }
 
-// Today's special offer definition
-const TODAYS_OFFER: SalonService = {
-  id: 'offer-combo-1',
-  name: 'Haircut + Beard Sculpt Combo',
-  category: 'VIP Packages',
-  price: 3800,
-  durationMinutes: 70,
-  description: 'Executive Precision Haircut paired with aromatic hot towel Royal Beard Sculpting. Save Rs. 500 today.',
-  popular: true,
-  active: true
-};
+const SALON_CONTACT_DISPLAY = '070 133 3485';
+const SALON_CONTACT_TEL = 'tel:+94701333485';
 
 // Dynamic salon open status calculator strictly in Sri Lanka Standard Time (Asia/Colombo, UTC+5:30)
 function getSalonStatus() {
@@ -187,7 +178,10 @@ export const CustomerApp: React.FC<CustomerAppProps> = ({
 
   // Booking Flow State: Step 1 (Service) -> 2 (Stylist) -> 3 (Schedule) -> 4 (Details) -> 5 (Confirmed Pass)
   const [step, setStep] = useState<number>(1);
-  const [selectedService, setSelectedService] = useState<SalonService | null>(services[0] || null);
+  const [selectedService, setSelectedService] = useState<SalonService | null>(
+    () => services.find(s => s.active !== false && !s.callForPrice) || services.find(s => s.active !== false) || null
+  );
+  const [callInquiryService, setCallInquiryService] = useState<SalonService | null>(null);
   const [selectedStaff, setSelectedStaff] = useState<StaffMember | null>(null); // null = "Any Available"
   const [selectedDate, setSelectedDate] = useState<string>(() => getInitialBookingDateAndSlot().date);
   const [selectedTimeSlot, setSelectedTimeSlot] = useState<string>(() => getInitialBookingDateAndSlot().slot);
@@ -286,6 +280,25 @@ export const CustomerApp: React.FC<CustomerAppProps> = ({
     });
   }, [services, serviceCategory]);
 
+  // Dashboard-configured Today's Offer
+  const todayOfferService = useMemo(() => {
+    return services.find(s => s.isTodayOffer && s.active !== false) || null;
+  }, [services]);
+
+  // Keep selectedService synced to a valid active bookable service when services load or change
+  useEffect(() => {
+    const activeBookable = services.filter(s => s.active !== false && !s.callForPrice);
+    if (activeBookable.length === 0) return;
+    if (!selectedService || !activeBookable.some(s => s.id === selectedService.id)) {
+      setSelectedService(activeBookable[0]);
+    } else {
+      const fresh = activeBookable.find(s => s.id === selectedService.id);
+      if (fresh && (fresh.price !== selectedService.price || fresh.name !== selectedService.name || fresh.durationMinutes !== selectedService.durationMinutes)) {
+        setSelectedService(fresh);
+      }
+    }
+  }, [services, selectedService]);
+
   // 3 Popular services for Home screen
   const popularServices = useMemo(() => {
     const pops = services.filter(s => s.popular && s.active !== false);
@@ -321,8 +334,12 @@ export const CustomerApp: React.FC<CustomerAppProps> = ({
     }
   }, [selectedDate, bookedSlots, timeTick]);
 
-  // Quick pre-select service & jump to stylist step
+  // Quick pre-select service & jump to stylist step (or open Call Didula modal if callForPrice)
   const handleSelectServiceAndAdvance = (service: SalonService) => {
+    if (service.callForPrice) {
+      setCallInquiryService(service);
+      return;
+    }
     setSelectedService(service);
     setStep(2); // advance to stylist step
     setActiveTab('book');
@@ -550,36 +567,43 @@ export const CustomerApp: React.FC<CustomerAppProps> = ({
                 </a>
               </div>
 
-              {/* TODAY'S OFFER CARD (Claude's Dark Gold Home Mockup) */}
-              <div 
-                onClick={() => handleSelectServiceAndAdvance(TODAYS_OFFER)}
-                className={`p-4 rounded-2xl border cursor-pointer active:scale-[0.99] transition-all ${
-                  isDark
-                    ? 'bg-[#18181b] border-zinc-800 hover:border-zinc-700 shadow-sm'
-                    : 'bg-white border-zinc-200/90 hover:border-zinc-300 shadow-sm'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <span className={`text-[11px] uppercase tracking-wider font-extrabold block mb-0.5 ${
-                      isDark ? 'text-[#e5a43b]' : 'text-[#c26100]'
-                    }`}>
-                      TODAY'S OFFER
-                    </span>
-                    <h3 className={`font-extrabold text-base leading-snug truncate ${isDark ? 'text-white' : 'text-zinc-900'}`}>
-                      Haircut + Beard Sculpt Combo
-                    </h3>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <span className={`text-base font-extrabold block leading-tight ${isDark ? 'text-white' : 'text-zinc-900'}`}>
-                      Rs. 3,800
-                    </span>
-                    <span className="text-xs text-zinc-400 line-through block mt-0.5">
-                      Rs. 4,300
-                    </span>
+              {/* TODAY'S OFFER CARD (Chosen from Didula's Dashboard) */}
+              {todayOfferService && (
+                <div 
+                  onClick={() => handleSelectServiceAndAdvance(todayOfferService)}
+                  className={`p-4 rounded-2xl border cursor-pointer active:scale-[0.99] transition-all ${
+                    isDark
+                      ? 'bg-[#18181b] border-zinc-800 hover:border-zinc-700 shadow-sm'
+                      : 'bg-white border-zinc-200/90 hover:border-zinc-300 shadow-sm'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className={`text-[11px] uppercase tracking-wider font-extrabold block mb-0.5 ${
+                        isDark ? 'text-[#e5a43b]' : 'text-[#c26100]'
+                      }`}>
+                        TODAY&apos;S OFFER
+                      </span>
+                      <h3 className={`font-extrabold text-base leading-snug truncate ${isDark ? 'text-white' : 'text-zinc-900'}`}>
+                        {todayOfferService.name}
+                      </h3>
+                      <span className={`text-xs font-medium block mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                        {todayOfferService.durationMinutes} min
+                      </span>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className={`text-base font-extrabold block leading-tight ${isDark ? 'text-white' : 'text-zinc-900'}`}>
+                        {todayOfferService.callForPrice ? 'Call for price' : `Rs. ${todayOfferService.price.toLocaleString()}`}
+                      </span>
+                      {!todayOfferService.callForPrice && todayOfferService.originalPrice && todayOfferService.originalPrice > todayOfferService.price && (
+                        <span className="text-xs text-zinc-400 line-through block mt-0.5">
+                          Rs. {todayOfferService.originalPrice.toLocaleString()}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
 
               {/* POPULAR SERVICES LIST */}
               <div>
@@ -621,8 +645,12 @@ export const CustomerApp: React.FC<CustomerAppProps> = ({
                         </span>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <span className={`font-bold text-sm ${isDark ? 'text-white' : 'text-zinc-900'}`}>
-                          Rs. {srv.price.toLocaleString()}
+                        <span className={`font-bold text-sm ${
+                          srv.callForPrice
+                            ? (isDark ? 'text-[#e5a43b]' : 'text-[#0d6efd]')
+                            : (isDark ? 'text-white' : 'text-zinc-900')
+                        }`}>
+                          {srv.callForPrice ? 'Call for price' : `Rs. ${srv.price.toLocaleString()}`}
                         </span>
                         <ChevronRight className="w-4 h-4 text-zinc-500" />
                       </div>
@@ -733,11 +761,18 @@ export const CustomerApp: React.FC<CustomerAppProps> = ({
                     : 'bg-white border-zinc-200/80 divide-zinc-100 shadow-sm'
                 }`}>
                   {filteredServices.map(srv => {
-                    const isSelected = selectedService?.id === srv.id;
+                    const isCallOnly = Boolean(srv.callForPrice);
+                    const isSelected = !isCallOnly && selectedService?.id === srv.id;
                     return (
                       <div
                         key={srv.id}
-                        onClick={() => setSelectedService(srv)}
+                        onClick={() => {
+                          if (isCallOnly) {
+                            setCallInquiryService(srv);
+                          } else {
+                            setSelectedService(srv);
+                          }
+                        }}
                         className={`p-3.5 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
                           isSelected 
                             ? (isDark ? 'bg-[#241c10]' : 'bg-blue-50/60') 
@@ -754,7 +789,7 @@ export const CustomerApp: React.FC<CustomerAppProps> = ({
                           </h4>
                           <div className="flex items-center gap-1.5 mt-0.5 text-xs">
                             <span className={isDark ? 'text-zinc-400' : 'text-zinc-500'}>
-                              {srv.durationMinutes} min
+                              {isCallOnly ? 'Price depends on color' : `${srv.durationMinutes} min`}
                             </span>
                             {srv.popular && (
                               <>
@@ -767,19 +802,32 @@ export const CustomerApp: React.FC<CustomerAppProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-3 shrink-0">
-                          <span className={`font-bold text-sm sm:text-base ${isDark ? 'text-white' : 'text-zinc-900'}`}>
-                            Rs. {srv.price.toLocaleString()}
-                          </span>
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          {isCallOnly ? (
+                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${
+                              isDark
+                                ? 'bg-[#e5a43b]/15 text-[#e5a43b] border border-[#e5a43b]/30'
+                                : 'bg-blue-50 text-[#0d6efd] border border-blue-200'
+                            }`}>
+                              <Phone className="w-3.5 h-3.5" />
+                              Call Didula
+                            </span>
+                          ) : (
+                            <>
+                              <span className={`font-bold text-sm sm:text-base ${isDark ? 'text-white' : 'text-zinc-900'}`}>
+                                Rs. {srv.price.toLocaleString()}
+                              </span>
 
-                          {/* Radio Checkmark Circle */}
-                          <div className={`w-5 h-5 rounded-full flex items-center justify-center transition-all ${
-                            isSelected
-                              ? (isDark ? 'bg-[#e5a43b] text-zinc-950 font-bold' : 'bg-[#0d6efd] text-white')
-                              : (isDark ? 'border-2 border-zinc-600' : 'border-2 border-zinc-300')
-                          }`}>
-                            {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                          </div>
+                              {/* Radio Checkmark Circle */}
+                              <div className={`w-5 h-5 rounded-full flex items-center justify-center transition-all ${
+                                isSelected
+                                  ? (isDark ? 'bg-[#e5a43b] text-zinc-950 font-bold' : 'bg-[#0d6efd] text-white')
+                                  : (isDark ? 'border-2 border-zinc-600' : 'border-2 border-zinc-300')
+                              }`}>
+                                {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                              </div>
+                            </>
+                          )}
                         </div>
                       </div>
                     );
@@ -800,10 +848,10 @@ export const CustomerApp: React.FC<CustomerAppProps> = ({
                     {/* Summary row */}
                     <div className="flex items-center justify-between text-sm">
                       <span className={isDark ? 'text-zinc-400' : 'text-zinc-500'}>
-                        1 service · {selectedService?.durationMinutes || 45} min
+                        1 service · {selectedService?.durationMinutes || 30} min
                       </span>
                       <span className={`font-extrabold text-base ${isDark ? 'text-white' : 'text-zinc-900'}`}>
-                        Rs. {(selectedService?.price || 2500).toLocaleString()}
+                        Rs. {(selectedService?.price ?? 600).toLocaleString()}
                       </span>
                     </div>
 
@@ -967,10 +1015,10 @@ export const CustomerApp: React.FC<CustomerAppProps> = ({
                   <div className="max-w-md mx-auto px-4 pt-3 pb-2 space-y-2">
                     <div className="flex items-center justify-between text-sm">
                       <span className={`truncate max-w-[240px] font-medium ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
-                        {selectedService?.name || 'Executive Precision Haircut & Styling'}
+                        {selectedService?.name || 'Only Hair Cut'}
                       </span>
                       <span className={`font-extrabold text-base ${isDark ? 'text-white' : 'text-zinc-900'}`}>
-                        Rs. {(selectedService?.price || 2500).toLocaleString()}
+                        Rs. {(selectedService?.price ?? 600).toLocaleString()}
                       </span>
                     </div>
 
@@ -1136,7 +1184,7 @@ export const CustomerApp: React.FC<CustomerAppProps> = ({
                         {formattedSelectedDate} {selectedTimeSlot ? `· ${selectedTimeSlot}` : '· Pick a time'}
                       </span>
                       <span className={`font-extrabold text-base ${isDark ? 'text-white' : 'text-zinc-900'}`}>
-                        Rs. {(selectedService?.price || 2500).toLocaleString()}
+                        Rs. {(selectedService?.price ?? 600).toLocaleString()}
                       </span>
                     </div>
 
@@ -1311,7 +1359,7 @@ export const CustomerApp: React.FC<CustomerAppProps> = ({
                         Total
                       </span>
                       <span className={`font-extrabold text-base ${isDark ? 'text-white' : 'text-zinc-900'}`}>
-                        Rs. {(selectedService?.price || 2500).toLocaleString()}
+                        Rs. {(selectedService?.price ?? 600).toLocaleString()}
                       </span>
                     </div>
 
@@ -1872,6 +1920,89 @@ export const CustomerApp: React.FC<CustomerAppProps> = ({
               >
                 Close Pass
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* CALL DIDULA MODAL FOR VARIABLE-PRICE SERVICES (E.G. HAIR COLOR) */}
+        {callInquiryService && (
+          <div
+            onClick={() => setCallInquiryService(null)}
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn"
+          >
+            <div
+              onClick={e => e.stopPropagation()}
+              className={`w-full max-w-sm rounded-3xl p-6 space-y-5 shadow-2xl border ${
+                isDark ? 'bg-[#18181b] border-zinc-800 text-white' : 'bg-white border-zinc-200 text-zinc-900'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
+                  isDark ? 'bg-[#e5a43b]/15 text-[#e5a43b]' : 'bg-blue-50 text-[#0d6efd]'
+                }`}>
+                  <Phone className="w-6 h-6" />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCallInquiryService(null)}
+                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                    isDark ? 'bg-zinc-800 text-zinc-400 hover:text-white' : 'bg-zinc-100 text-zinc-500 hover:text-zinc-900'
+                  }`}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className={`text-[11px] uppercase tracking-wider font-extrabold block ${
+                  isDark ? 'text-[#e5a43b]' : 'text-[#0d6efd]'
+                }`}>
+                  Price Varies by Color
+                </span>
+                <h3 className="text-xl font-extrabold tracking-tight leading-snug">
+                  {callInquiryService.name}
+                </h3>
+                <p className={`text-sm leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                  The price for <strong>{callInquiryService.name}</strong> changes depending on your chosen color shade and hair length. Please contact Didula directly for exact pricing and booking.
+                </p>
+              </div>
+
+              <div className={`p-3.5 rounded-2xl border flex items-center justify-between ${
+                isDark ? 'bg-zinc-900/90 border-zinc-800' : 'bg-zinc-50 border-zinc-200/80'
+              }`}>
+                <div>
+                  <span className={`text-[11px] font-semibold block ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    Didula · Salon Contact
+                  </span>
+                  <span className="text-base font-extrabold tracking-wide block mt-0.5">
+                    {SALON_CONTACT_DISPLAY}
+                  </span>
+                </div>
+                <Phone className={`w-5 h-5 ${isDark ? 'text-[#e5a43b]' : 'text-[#0d6efd]'}`} />
+              </div>
+
+              <div className="space-y-2.5">
+                <a
+                  href={SALON_CONTACT_TEL}
+                  className={`w-full py-3.5 px-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all ${
+                    isDark
+                      ? 'bg-[#e5a43b] hover:bg-[#d9982f] text-zinc-950 shadow-[#e5a43b]/15'
+                      : 'bg-[#0d6efd] hover:bg-blue-600 text-white shadow-blue-500/20'
+                  }`}
+                >
+                  <Phone className="w-4 h-4" />
+                  Call Didula ({SALON_CONTACT_DISPLAY})
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setCallInquiryService(null)}
+                  className={`w-full py-3 px-4 rounded-2xl font-bold text-sm transition-colors ${
+                    isDark ? 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200' : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-700'
+                  }`}
+                >
+                  Back to Services
+                </button>
+              </div>
             </div>
           </div>
         )}

@@ -28,15 +28,37 @@ function setItem<T>(key: string, value: T): void {
   }
 }
 
+const LEGACY_DEMO_SERVICE_NAMES = [
+  'Executive Precision Haircut & Styling',
+  'Fade Craft & Razor Edge Finish',
+  'Royal Beard Sculpt & Hot Towel Treatment',
+  'Traditional Straight Razor Clean Shave',
+  'Deep Cleansing Gold & Charcoal Facial',
+  'Express Glow Vitamin C Face Therapy',
+  'Ayurvedic Herbal Head & Shoulder Massage',
+  'Intensive Keratin & Smooth Protein Treatment',
+  'The Gentleman Signature VIP Package',
+  'Groom & Best Man Wedding Day Package'
+];
+
 export const StorageService = {
   // Services
   getServices(): SalonService[] {
     const list = getItem<SalonService[]>(STORAGE_KEYS.SERVICES, []);
-    if (!list || list.length === 0) {
+    const cleaned = (list || []).filter(s => !LEGACY_DEMO_SERVICE_NAMES.includes(s.name));
+    if (cleaned.length === 0) {
       setItem(STORAGE_KEYS.SERVICES, INITIAL_SERVICES);
       return INITIAL_SERVICES;
     }
-    return list;
+    if (cleaned.length !== (list || []).length) {
+      setItem(STORAGE_KEYS.SERVICES, cleaned);
+    }
+    return cleaned;
+  },
+
+  setServices(list: SalonService[]): void {
+    const cleaned = (list || []).filter(s => !LEGACY_DEMO_SERVICE_NAMES.includes(s.name));
+    setItem(STORAGE_KEYS.SERVICES, cleaned.length > 0 ? cleaned : INITIAL_SERVICES);
   },
 
   addOrUpdateService(service: SalonService): SalonService[] {

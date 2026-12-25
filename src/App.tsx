@@ -191,6 +191,11 @@ export const App: React.FC = () => {
       StorageService.setStaff(liveStaff);
     });
 
+    const unsubServices = FirebaseService.subscribeToServices((liveServices) => {
+      setServices(liveServices);
+      StorageService.setServices(liveServices);
+    });
+
     // Listen to local storage events
     const handleStorageUpdate = () => {
       loadData();
@@ -202,6 +207,7 @@ export const App: React.FC = () => {
     return () => {
       unsubAppointments();
       unsubStaff();
+      unsubServices();
       window.removeEventListener('didula_storage_update', handleStorageUpdate);
       window.removeEventListener('storage', handleStorageUpdate);
     };
